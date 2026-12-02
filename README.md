@@ -144,8 +144,11 @@ Every figure carries a one-line caption saying what it shows and how to read it.
 
 **And everything needed to trust and reproduce a run:**
 - The **result tables** and the **cleaned (processed) table**, as CSV.
-- **`record.json` / `analysis.json`** — every setting and version that was used, so the run can be repeated exactly.
-- **`README.txt`** — a plain-language summary of what was found.
+- **`data/run_info/record.json` / `analysis.json`** — every setting and version that was used, so the run can be repeated exactly.
+- **`data/run_info/README.txt`** — a plain-language summary of what was found.
+
+**Open `report.html` first.** The ZIP's top level is that one file: every figure with its caption and
+method details, in reading order, in a single page that works offline. Everything else is in `data/`.
 
 ---
 

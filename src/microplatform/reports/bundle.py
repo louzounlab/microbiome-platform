@@ -1,17 +1,20 @@
-"""'Download everything': one ZIP with the inputs, results, figures and record."""
+"""'Download everything': one ZIP, ``report.html`` at the top (open it first) and everything else in ``data/``."""
 
 from __future__ import annotations
 
 import io
 import json
+import logging
 import zipfile
 
 from microplatform.references import get_tool
 from microplatform.reports.figures import load_manifest
+from microplatform.reports.report import build_report
 from microplatform.runs import Run
 
-README = """\
-Microbiome Platform results
+log = logging.getLogger(__name__)
+
+README = """Microbiome Platform results
 ===========================
 
 Run ID:   {run_id}
@@ -19,25 +22,25 @@ Input:    {counts_name}
 Created:  {created}
 Analysis: {analysis}
 
-{findings}Contents
---------
-results/processed_table.csv   {processed}
-results/<table>.csv           the analysis' result tables (e.g. significant taxa), if any
-record.json                   preprocessing settings and version, to reproduce this run
-analysis.json                 the analysis tool's version, settings and findings, if any
-figures/                      every figure as <name>.png / .svg (SVG text stays editable), <name>.html
-                              (interactive; opens offline in any browser) and <name>.csv (its exact
-                              data), in three folders, in reading order. FIGURES.txt: every figure's
-                              title, caption (how to read it) and method details
-  1_result/                   the analysis result: the tool's findings
-  2_data_quality/             quality checks of the uploaded table (e.g. sequencing depth)
-  3_descriptive_overview/     what the data looks like (composition, diversity, sparsity): descriptive,
+{open_first}{findings}Contents of the data/ folder
+---------------------------
+1_result/                     the analysis result: the tool's findings
+2_data_quality/               quality checks of the uploaded table (e.g. sequencing depth)
+3_descriptive_overview/       what the data looks like (composition, diversity, sparsity): descriptive,
                               the same for every tool, NOT the analysis result. <name>_tests.csv: the
                               group tests shown on a figure, if any (alpha_diversity: Shapiro-Wilk,
                               t-test / Mann-Whitney / ANOVA / Kruskal-Wallis, FDR, Cohen's d;
                               beta_pcoa: PERMANOVA, eta squared, PERMDISP). Exploratory: not corrected
                               across the report, and not the analysis tool's findings
+                              Every figure is <name>.png / .svg (SVG text stays editable), <name>.html
+                              (interactive; opens offline in any browser) and <name>.csv (its exact data)
+FIGURES.txt                   every figure's title, caption (how to read it) and method details
+tables/processed_table.csv    {processed}
+tables/<table>.csv            the analysis' result tables (e.g. significant taxa), if any
 inputs/                       the files you uploaded
+run_info/record.json          preprocessing settings and version, to reproduce this run
+run_info/analysis.json        the analysis tool's version, settings and findings, if any
+run_info/README.txt           this file
 
 Preprocessing settings
 ----------------------
@@ -53,9 +56,16 @@ Please cite
 FIGURE_FOLDERS = {"findings": "1_result", "quality": "2_data_quality", "overview": "3_descriptive_overview"}
 
 
+DATA = "data"  # everything but report.html lives here
+REPORT_NOT_BUILT = "REPORT_NOT_BUILT.txt"
+
+OPEN_FIRST = ("Open report.html (at the top of the download, outside data/) first: every figure with its caption, in one page\n"
+              "that works offline.\n\n")
+
+
 def figure_folder(section: str) -> str:
-    """'figures/1_result' etc.: where a figure of this section goes in the ZIP."""
-    return f"figures/{FIGURE_FOLDERS.get(section, '2_data_quality')}"
+    """'data/1_result' etc.: where a figure of this section goes in the ZIP."""
+    return f"{DATA}/{FIGURE_FOLDERS.get(section, '2_data_quality')}"
 
 
 def build_bundle(run: Run) -> bytes:
@@ -73,30 +83,44 @@ def build_bundle(run: Run) -> bytes:
         findings += ("How to read these results\n-------------------------\n"
                      + "\n".join(f"- {line}" for line in engine["notes"]) + "\n\n")
 
+    try:  # the report is a bonus: if it cannot be built, the results are still delivered
+        report, open_first = build_report(run, DATA), OPEN_FIRST
+    except Exception as error:
+        log.exception("report.html could not be built for run %s; the ZIP is built without it", run.id)
+        report, open_first = None, ""
+        reason = f"{type(error).__name__}: {error}"
+
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("README.txt", README.format(
+        if report is not None:
+            zf.writestr("report.html", report)
+        else:
+            zf.writestr(REPORT_NOT_BUILT, (
+                "The report (report.html) could not be built for this run.\n"
+                "Your results are complete and unaffected: every figure, table and setting is in the data/ folder\n"
+                f"(start with data/FIGURES.txt, which describes each figure).\nReason: {reason}\n"))
+        zf.writestr(f"{DATA}/run_info/README.txt", README.format(
             run_id=run.id, counts_name=meta["counts_name"], created=meta["created"],
             analysis=engine["tool"] if engine else "preprocessing only",
-            findings=findings, settings=settings or "(not run yet)", citations=_citations(engine, record),
+            findings=findings, open_first=open_first, settings=settings or "(not run yet)", citations=_citations(engine, record),
             processed=processed,
         ))
         if record:
-            zf.writestr("record.json", json.dumps(record, indent=2))
+            zf.writestr(f"{DATA}/run_info/record.json", json.dumps(record, indent=2))
         if engine:
-            zf.writestr("analysis.json", json.dumps(engine, indent=2, default=str))
+            zf.writestr(f"{DATA}/run_info/analysis.json", json.dumps(engine, indent=2, default=str))
         if run.processed_file.exists():
-            zf.write(run.processed_file, "results/processed_table.csv")
+            zf.write(run.processed_file, f"{DATA}/tables/processed_table.csv")
         if run.tables_dir.exists():
             for path in sorted(run.tables_dir.glob("*.csv")):
-                zf.write(path, f"results/{path.name}")
-        zf.write(run.counts_file, "inputs/counts.csv")
+                zf.write(path, f"{DATA}/tables/{path.name}")
+        zf.write(run.counts_file, f"{DATA}/inputs/counts.csv")
         if run.labels_file.exists():
-            zf.write(run.labels_file, "inputs/labels.csv")
+            zf.write(run.labels_file, f"{DATA}/inputs/labels.csv")
         if run.metabolites_file.exists():
-            zf.write(run.metabolites_file, "inputs/metabolites.csv")
+            zf.write(run.metabolites_file, f"{DATA}/inputs/metabolites.csv")
         if run.figures_dir.exists():
-            zf.writestr("figures/FIGURES.txt", figure_notes(run))
+            zf.writestr(f"{DATA}/FIGURES.txt", figure_notes(run))
             for path in sorted(run.figures_dir.iterdir()):
                 # JSON copies are only for the web page; the folders are the page's one-taxon views (on demand)
                 if path.is_file() and path.suffix != ".json":

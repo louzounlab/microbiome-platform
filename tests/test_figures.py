@@ -177,11 +177,11 @@ def test_figure_files_cannot_escape_the_run(finished_run):
 def test_bundle_has_everything(finished_run):
     with zipfile.ZipFile(io.BytesIO(workflows.build_bundle(finished_run))) as zf:
         names = set(zf.namelist())
-        assert {"README.txt", "record.json", "results/processed_table.csv",
-                "inputs/counts.csv", "inputs/labels.csv"} <= names
-        assert {f"figures/2_data_quality/reads_per_sample.{fmt}" for fmt in FORMATS} <= names
+        assert {"report.html", "data/run_info/README.txt", "data/run_info/record.json", "data/tables/processed_table.csv",
+                "data/inputs/counts.csv", "data/inputs/labels.csv"} <= names
+        assert {f"data/2_data_quality/reads_per_sample.{fmt}" for fmt in FORMATS} <= names
         for fig in ("taxa_prevalence", "composition_bars", "beta_pcoa"):
-            assert {f"figures/3_descriptive_overview/{fig}.{fmt}" for fmt in FORMATS} <= names
-        assert not any(n.endswith(".json") and n.startswith("figures/") for n in names)
-        assert json.loads(zf.read("record.json"))["tool"] == "MIPMLP"
-        assert finished_run.id in zf.read("README.txt").decode()
+            assert {f"data/3_descriptive_overview/{fig}.{fmt}" for fmt in FORMATS} <= names
+        assert not any(n.endswith(".json") and n.startswith("data/") and "/run_info/" not in n for n in names)
+        assert json.loads(zf.read("data/run_info/record.json"))["tool"] == "MIPMLP"
+        assert finished_run.id in zf.read("data/run_info/README.txt").decode()

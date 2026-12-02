@@ -207,6 +207,6 @@ def test_method_details_are_under_the_caption_and_in_the_zip(mimic_page, client)
     assert page.count('<details class="figure-details"><summary>Method details</summary>') >= 3
     assert "Mann-Whitney U statistic, centred" in page  # the miMic score, explained
     with zipfile.ZipFile(io.BytesIO(client.get(f"{url}/bundle").data)) as zf:
-        notes = zf.read("figures/FIGURES.txt").decode()
-    assert "figures/1_result/mimic_significant_taxa.*" in notes and "Method details: Score = " in notes
+        notes = zf.read("data/FIGURES.txt").decode()
+    assert "data/1_result/mimic_significant_taxa.*" in notes and "Method details: Score = " in notes
     assert notes.index("1_result") < notes.index("3_descriptive_overview")  # reading order
