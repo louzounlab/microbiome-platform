@@ -118,7 +118,7 @@ def test_used_as_it_is_gives_exactly_the_result_of_the_normal_run(tmp_path, mipm
     assert "used exactly as uploaded" in record["summary"][0]
 
     with zipfile.ZipFile(io.BytesIO(workflows.build_bundle(as_is))) as zf:
-        readme = zf.read("README.txt").decode()
+        readme = zf.read("data/run_info/README.txt").decode()
     assert "none: the uploaded table was used as it is" in readme and "MIPMLP" not in readme.split("Please cite")[1]
 
 

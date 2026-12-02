@@ -168,9 +168,10 @@ Templates of all three are on the website (in every error message, and under
   sample. Few taxa with normal reads can be real, so check before removing a sample.
 - **Figures**: each as PNG, SVG (with editable text) and an interactive HTML
   file that works offline, each with a CSV of the exact data plotted.
-- **"Download everything"**: one ZIP with a README, the reproducibility
-  record (every setting and version), the results, the figures and your input
-  files.
+- **"Download everything"**: one ZIP. Open **`report.html`** first: one page, which works
+  offline, with every figure and its caption. Everything else is in the `data/` folder: the
+  figures in four formats, the result tables, your input files, and the reproducibility
+  record (every setting and version) with a README.
 - **A data overview**, the same for every task, at the end of the results. It
   holds the standard figures that describe a microbiome dataset. They are
   **mostly descriptive**. When your samples form groups (a labels file with

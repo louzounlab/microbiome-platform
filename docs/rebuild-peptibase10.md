@@ -167,6 +167,22 @@ If it fails, switch LOCATE off until it is re-validated: add `metabolites` to
 
 ## Deploying a new version (both servers)
 
+The deploy script pushes to git remotes named exactly `peptibase10` and `peptibase9`. They live in the
+clone's own `.git/config`, so a fresh clone (or a `git reset --hard`, or a re-clone) does not have them.
+If `git push peptibase10 main` says "does not appear to be a git repository", add them again (each URL
+is the bare repository the server itself pulls from, `/home/parashn/git/microbiome-platform.git`):
+
+```bash
+git remote add peptibase10 peptibase10:git/microbiome-platform.git
+git remote add peptibase9 peptibase9:git/microbiome-platform.git
+# check: both must show main at the commit the server runs
+GIT_SSH_COMMAND="ssh -4" git ls-remote peptibase10:git/microbiome-platform.git main
+GIT_SSH_COMMAND="ssh -4" git ls-remote peptibase9:git/microbiome-platform.git main
+```
+
+(`peptibase10` and `peptibase9` in the URLs are the ssh aliases from `~/.ssh/config`; peptibase9 goes
+through peptibase10.)
+
 peptibase9 is a mirror of peptibase10, at port 8001 (`ssh -4 -N -L 8001:127.0.0.1:8001 peptibase9`;
 its own `/home`, its own runs). Every deploy goes to both, from the laptop, in Git Bash:
 

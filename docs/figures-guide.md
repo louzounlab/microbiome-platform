@@ -312,4 +312,4 @@ showing the data) or a **statistical test** (a yes/no question answered with a p
 
 *Every figure on the site also has "Method details" (under its caption) and downloads: PNG, SVG,
 an interactive version and the data CSV. The results ZIP lists every figure's caption and
-details in `figures/FIGURES.txt`.*
+details in `data/FIGURES.txt`, and `report.html` shows them all on one page.*

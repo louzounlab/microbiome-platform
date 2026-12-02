@@ -123,7 +123,7 @@ def test_every_goal_has_a_tool_reference():
 def test_results_zip_cites_from_the_single_source(tmp_path):
     view = mp.analyze(EXAMPLE_COUNTS, out_dir=tmp_path / "runs", cache_dir=tmp_path / "cache")
     with zipfile.ZipFile(io.BytesIO(workflows.build_bundle(view.run))) as zf:
-        readme = zf.read("README.txt").decode()
+        readme = zf.read("data/run_info/README.txt").decode()
     assert get_tool("MIPMLP").paper.citation in readme
 
 

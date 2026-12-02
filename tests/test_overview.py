@@ -367,8 +367,8 @@ def test_every_analysis_gets_the_overview_and_the_zip_has_it(finished_run):
     with zipfile.ZipFile(io.BytesIO(workflows.build_bundle(finished_run))) as zf:
         names = set(zf.namelist())
         for name in FIGURE_NAMES:
-            assert {f"figures/3_descriptive_overview/{name}.{fmt}" for fmt in FORMATS} <= names
-        readme = zf.read("README.txt").decode()
+            assert {f"data/3_descriptive_overview/{name}.{fmt}" for fmt in FORMATS} <= names
+        readme = zf.read("data/run_info/README.txt").decode()
         assert "descriptive" in readme and "NOT the analysis result" in readme and "Exploratory" in readme
 
 

@@ -8,6 +8,24 @@ All notable changes to `microplatform`. The format follows
 
 ## [Unreleased]
 
+### Added
+- `report.html` at the top of the results ZIP ("open me first"): one self-contained page (PNGs and the
+  site's fonts embedded, no network) with every figure, its caption and method details exactly as the
+  site shows them, in reading order (findings, 1 result, 2 data quality, 3 descriptive overview), badges for
+  descriptive and exploratory captions, and a "Show composition at:" switch over the ranks the run drew
+  (`reports/report.py`). Colours come from the site's stylesheet; light only.
+
+### Changed (results ZIP layout)
+- Everything except `report.html` is now under `data/`: `1_result/`, `2_data_quality/`,
+  `3_descriptive_overview/` (the figures, four formats together), `FIGURES.txt`, `tables/` (the result
+  tables and `processed_table.csv`; was `results/`), `inputs/`, and `run_info/` (`record.json`,
+  `analysis.json`, `README.txt`). Scripts that read the old paths (`figures/…`, `results/…`, top-level
+  `README.txt`, `record.json`, `inputs/`) need the new ones.
+
+### Removed
+- The website's dark mode: the site is always light, whatever the computer's setting (the figures were
+  already drawn in the light palette).
+
 ### Changed
 - Composition (bars and pie, at every level): every taxon found gets its own colour (no "Other", no top 12;
   past the palette, generated colours, never grey). The legend lists them up to 20 (`composition.LEGEND_MAX`);

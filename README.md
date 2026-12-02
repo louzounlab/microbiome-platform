@@ -35,9 +35,11 @@ Every analysis starts with **MIPMLP preprocessing**, then continues to the tool 
 The platform runs on the lab server **peptibase10** and is always on: there is nothing to install
 to use it.
 
-**Once it has a public HTTPS address** (being set up with IT), just open that address in a browser.
+**Open https://microbiome.math.biu.ac.il in any browser.**
 
-**Until then**, anyone with a peptibase10 account opens it through an SSH tunnel:
+### Secondary option for lab members: an SSH tunnel
+
+If you have a peptibase10 account, you can also reach the server directly through an SSH tunnel:
 
 1. Open a tunnel to the server (PowerShell on Windows, Terminal on macOS/Linux), with your own
    peptibase10 user name, and leave the window open while you use the site:
@@ -142,8 +144,11 @@ Every figure carries a one-line caption saying what it shows and how to read it.
 
 **And everything needed to trust and reproduce a run:**
 - The **result tables** and the **cleaned (processed) table**, as CSV.
-- **`record.json` / `analysis.json`** — every setting and version that was used, so the run can be repeated exactly.
-- **`README.txt`** — a plain-language summary of what was found.
+- **`data/run_info/record.json` / `analysis.json`** — every setting and version that was used, so the run can be repeated exactly.
+- **`data/run_info/README.txt`** — a plain-language summary of what was found.
+
+**Open `report.html` first.** The ZIP's top level is that one file: every figure with its caption and
+method details, in reading order, in a single page that works offline. Everything else is in `data/`.
 
 ---
 
