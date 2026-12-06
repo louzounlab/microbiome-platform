@@ -47,6 +47,10 @@ species for only some taxa, "species" groups the rest at their deepest named ran
 - **Phylum and class** leave few features, so iMic and GIMIC (which turn each sample into an image of
   the taxonomy tree) are less informative there. At phylum, GIMIC cannot measure distances at all and
   says so.
+- **miMic at phylum** runs as usual, except in one case: its first test passes, but its tree test finds no
+  significant kingdom or phylum, so its next step would be class, which a phylum-level table does not have. Then it
+  stops with a message asking you to choose class or a finer level. (If its first test does not pass, it runs as
+  usual and applies only the plain leaf test.)
 - **miMic below species** runs its test and shows its results, but not its cladogram and its
   real-vs-shuffled figure: the authors' plotting code needs species level.
 - The data overview (composition, diversity, sparsity) does not change with the level: it describes

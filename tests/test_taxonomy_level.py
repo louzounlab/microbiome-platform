@@ -29,7 +29,7 @@ def test_the_levels_offered_are_those_the_table_reaches_with_species_the_default
     assert [(o.level, o.name) for o in view.taxonomy_levels] == [
         (2, "phylum"), (3, "class"), (4, "order"), (5, "family"), (6, "genus"), (7, "species")]
     hints = {o.name: o.hint for o in view.taxonomy_levels}
-    assert hints["phylum"] == "few features: less informative for iMic, and GIMIC cannot run at this level"
+    assert hints["phylum"] == "few features: less informative for iMic; miMic may stop here; GIMIC cannot run at this level"
     assert hints["class"] == "few features: less informative for iMic and GIMIC"
     assert hints["order"] is None and hints["genus"] is None
     assert hints["species"].startswith("default; your table names a species for")
@@ -142,7 +142,7 @@ def test_the_plan_offers_the_levels_with_species_selected(client):
     values = re.findall(r'<option value="(\d)"', chooser)
     assert values == ["2", "3", "4", "5", "6", "7"]
     assert re.search(r'value="7"\s+selected', chooser) and "Species (default" in chooser
-    assert "Phylum (few features: less informative for iMic, and GIMIC cannot run at this level)" in chooser
+    assert "Phylum (few features: less informative for iMic; miMic may stop here; GIMIC cannot run at this level)" in chooser
 
 
 def test_the_level_is_sent_with_run_and_shown_in_the_record(client):

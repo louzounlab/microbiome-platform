@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -170,3 +171,85 @@ def test_mimic_loads_on_a_server_without_a_screen():
     ])
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=300)
     assert done.returncode == 0 and "loaded; refused: ['Qt5Agg']" in done.stdout, done.stderr[-2000:]
+
+
+# --- phylum level: the authors' code cannot go one level deeper than the table has ---------------------
+
+MIMIC_DATA = Path(__file__).parent / "data" / "mimic_example"
+PHYLUM_MESSAGE = ("miMic could not finish at phylum level: its first test passed, but its tree test found no "
+                  "significant kingdom or phylum, and the next step looks one level deeper (class), which a "
+                  "phylum-level table does not have.")
+FIX = "Choose class or a finer taxonomy level in the Plan step."
+
+
+def _phylum_run(tmp_path, labels_name):
+    inputs = sort_uploads([("for_process.csv", (MIMIC_DATA / "for_process.csv").read_bytes()),
+                           (labels_name, (MIMIC_DATA / labels_name).read_bytes())])
+    run = workflows.start_run(tmp_path / "runs", inputs)
+    workflows.set_taxonomy_level(run, "phylum")
+    return run
+
+
+def test_the_shuffled_labels_fixture_is_the_real_labels_in_another_order():
+    real = pd.read_csv(MIMIC_DATA / "tag.csv", index_col=0)
+    shuffled = pd.read_csv(MIMIC_DATA / "tag_shuffled_phylum.csv", index_col=0)
+    assert shuffled.index.equals(real.index) and list(shuffled.columns) == list(real.columns)
+    assert sorted(shuffled["Tag"]) == sorted(real["Tag"])  # exactly the same values...
+    assert shuffled["Tag"].tolist() != real["Tag"].tolist()  # ...in a different order: not the real labels
+
+
+def test_miMic_at_phylum_says_why_it_stopped_instead_of_the_generic_error(tmp_path):
+    run = _phylum_run(tmp_path, "tag_shuffled_phylum.csv")
+    with pytest.raises(UserFacingError) as caught:
+        workflows.run_goal(run, "differ", tmp_path / "cache")
+    assert caught.value.message == PHYLUM_MESSAGE and caught.value.fix == FIX
+    error = workflows.describe(run).error
+    assert run.meta()["status"] == "failed" and error["message"] == PHYLUM_MESSAGE and error["fix"] == FIX
+    assert "Something went wrong on our side" not in error["message"]
+
+
+def test_miMic_at_phylum_still_runs_when_its_tree_test_finds_taxa(tmp_path):
+    run = _phylum_run(tmp_path, "tag.csv")
+    workflows.run_goal(run, "differ", tmp_path / "cache")
+    assert run.meta()["status"] == "done"
+    assert workflows.describe(run).engine["record"]["significant_taxa"] == 13
+
+
+def test_the_tree_depth_is_counted_as_the_authors_tree_builder_counts_it(tmp_path):
+    from samba import micro2matrix
+
+    from microplatform.engines.mimic import tree_ranks
+
+    run = _phylum_run(tmp_path, "tag_shuffled_phylum.csv")
+    with pytest.raises(UserFacingError):
+        workflows.run_goal(run, "differ", tmp_path / "cache")
+    processed = pd.read_csv(run.processed_file, index_col=0)
+    images, _, _ = micro2matrix(processed, str(tmp_path), save=False)
+    assert tree_ranks(processed.columns) == 2
+    assert images[0].shape[0] == tree_ranks(processed.columns) + 1  # one row per rank, plus the root
+
+
+@pytest.mark.parametrize(("names", "ranks"), [
+    (["k__Bacteria;p__Firmicutes", "k__Bacteria;p__Bacteroidetes"], 2),
+    (["k__Bacteria;p__Firmicutes;c__Clostridia", "k__Bacteria"], 3),
+    (["k__Bacteria; p__Firmicutes"], 2),  # spaces are removed first, as the authors do
+    (["k__Bacteria;p__Firmicutes;x;y"], 2),  # tokens under 2 characters are dropped
+    (["a", "b"], 1),  # nothing usable: the authors fall back to ["Bacteria"]
+])
+def test_tree_ranks_follows_the_authors_parsing(names, ranks):
+    from microplatform.engines.mimic import tree_ranks
+
+    assert tree_ranks(names) == ranks
+
+
+def test_an_index_error_from_anywhere_else_is_not_hidden(tmp_path, monkeypatch):
+    """Only the known failure is translated: both the table's depth and the failing function must match."""
+    from microplatform.engines import mimic
+
+    def other_failure(*args, **kwargs):
+        raise IndexError("somewhere else")
+
+    monkeypatch.setattr(mimic, "load_mimic", lambda: (other_failure, other_failure))
+    run = _phylum_run(tmp_path, "tag.csv")  # a table as shallow as the known case
+    with pytest.raises(IndexError, match="somewhere else"):
+        workflows.run_goal(run, "differ", tmp_path / "cache")
