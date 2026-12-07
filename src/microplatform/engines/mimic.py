@@ -12,6 +12,9 @@ Runs the authors' ``apply_mimic`` unchanged, fed from the shared ``Dataset``
 - the test follows the label type: binary → "man" (Mann-Whitney), continuous →
   "corr" (Spearman). Categorical labels are refused: in mimic-da 1.0.1 the
   "category" mode crashes ("'numpy.ndarray' object has no attribute 'unique'").
+- taxa that have the same value in every sample miMic receives are left out first
+  (``drop_constant_features``, recorded): a taxon that never changes cannot be tested,
+  and with SciPy 1.18 one of them could leave the leaf test with no significant taxa.
 - it runs inside ``work_dir``, because miMic always writes .pkl files into the
   current folder.
 
@@ -171,7 +174,10 @@ class MimicEngine(Engine):
                 "or use a continuous label.",
             )
         tag, coding = native_tag(data.labels, data.label_kind)
-        features = data.features.loc[tag.index]
+        features, constant = drop_constant_features(data.features.loc[tag.index])
+        if features.empty:
+            raise UserFacingError("Every taxon has the same value in all the labelled samples, so there is "
+                                  "nothing miMic can test.", "Check that the right table was uploaded.")
         test = EVALS[data.label_kind]
         apply_mimic, apply_nested_anova = load_mimic()
 
@@ -206,7 +212,7 @@ class MimicEngine(Engine):
             work_dir, images, samba_output, tag, start, test, found, data.label_kind, coding)
         not_drawn = "not drawn (species level only)" if below_species else "not drawn (no significant taxa)"
         return EngineResult(
-            summary=_summary(start, hits, leaf_only, apriori, data.label_kind, coding, test),
+            summary=_summary(start, hits, leaf_only, apriori, data.label_kind, coding, test) + _constant_note(constant),
             rendered=drawn,
             figures=[f for f in (_taxa_figure(hits, data.label_kind, coding), rp_sp) if f],
             tables={"significant_taxa": hits, "leaf_test_only": leaf_only, "apriori_test": apriori},
@@ -217,6 +223,7 @@ class MimicEngine(Engine):
                 "test": {"man": "Mann-Whitney (binary)", "corr": "Spearman (continuous)"}[test],
                 "eval": test, "threshold_p": THRESHOLD_P, "sister_correction": SISTER_CORRECTION,
                 "correct_first": CORRECT_FIRST, "samples": len(tag), "label_coding": coding,
+                "constant_taxa_removed": constant,
                 "post_hoc_start": str(start), "significant_taxa": len(hits), "leaf_test_only": len(leaf_only),
                 "authors_plots": PLOT_CALL if drawn else not_drawn,
                 "rp_sp_check": RP_SP_RECORD if rp_sp else not_drawn,
@@ -408,6 +415,26 @@ def _apriori_table(levels: pd.DataFrame) -> pd.DataFrame:
         "minus_log10_p": [-math.log10(max(v, 1e-300)) for v in p],
         "significant": p.to_numpy() < THRESHOLD_P,
     })
+
+
+def drop_constant_features(features: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
+    """The features that vary across these samples, and the names of those that do not.
+
+    Applied to exactly the samples being tested. A taxon that has the same value in all of them
+    cannot be tested, and with SciPy 1.18 one such taxon could leave the leaf test with no
+    significant taxa. The result is the one for the same data without that column.
+    """
+    constant = [name for name in features.columns if features[name].nunique(dropna=False) <= 1]
+    return features.drop(columns=constant), constant
+
+
+def _constant_note(constant: list[str]) -> list[str]:
+    if not constant:
+        return []
+    n = len(constant)
+    return [f"{n} {'taxon has' if n == 1 else 'taxa have'} the same value in every sample tested, so "
+            f"{'it was' if n == 1 else 'they were'} left out before miMic ran: a taxon that never changes "
+            "cannot be tested (the names are in the analysis record)."]
 
 
 def _summary(start, hits: pd.DataFrame, leaf_only: pd.DataFrame, apriori: pd.DataFrame, kind: str,
