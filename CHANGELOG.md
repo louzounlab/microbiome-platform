@@ -8,6 +8,17 @@ All notable changes to `microplatform`. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- miMic at phylum level no longer ends in "Something went wrong on our side". With a table that names only two
+  ranks, miMic's post-hoc test goes one level deeper than the table has when its first test passes but no
+  kingdom or phylum is significant, and the authors' code fails with an `IndexError` (mimic-da 1.0.1, unchanged).
+  That one case now stops with a clear message and a fix ("Choose class or a finer taxonomy level"); every other
+  case runs as before. Only that error is translated, only for a table that shallow. The level chooser says
+  "miMic may stop here" at phylum.
+- miMic: taxa that have the same value in every tested sample are now left out before miMic runs, and are
+  listed in the run record (`constant_taxa_removed`) and counted in the summary. With SciPy 1.18, one such
+  taxon could make the leaf test report no significant taxa. Runs without such a taxon are unchanged.
+
 ### Added
 - `report.html` at the top of the results ZIP ("open me first"): one self-contained page (PNGs and the
   site's fonts embedded, no network) with every figure, its caption and method details exactly as the

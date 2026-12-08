@@ -12,6 +12,9 @@ Runs the authors' ``apply_mimic`` unchanged, fed from the shared ``Dataset``
 - the test follows the label type: binary → "man" (Mann-Whitney), continuous →
   "corr" (Spearman). Categorical labels are refused: in mimic-da 1.0.1 the
   "category" mode crashes ("'numpy.ndarray' object has no attribute 'unique'").
+- taxa that have the same value in every sample miMic receives are left out first
+  (``drop_constant_features``, recorded): a taxon that never changes cannot be tested,
+  and with SciPy 1.18 one of them could leave the leaf test with no significant taxa.
 - it runs inside ``work_dir``, because miMic always writes .pkl files into the
   current folder.
 
@@ -30,6 +33,7 @@ import io
 import logging
 import math
 import os
+import re
 import shutil
 import warnings
 from importlib.metadata import version
@@ -56,6 +60,7 @@ TOP_TAXA = 25  # shown in the figure; the table lists all of them
 # miMic's own names for the rows of the a-priori test (its first row is the tree's root).
 _LEVELS = ["Root", "Kingdom", "Phylum", "Class", "Order", "Family", "Genus", "Species"]
 _TOOL_FILES = ("df_corrs.pkl", "miMic&Utest.pkl", "u_test_without_mimic.pkl")
+PHYLUM_LEVEL = 2  # MIPMLP's number for phylum (1 = kingdom)
 LEAF_ONLY = "leaf test only"  # found only by the plain per-leaf test (the authors' u_test_without_mimic)
 
 
@@ -102,6 +107,58 @@ def load_mimic():
 SPECIES_ONLY_PLOTS = "The cladogram and the real-vs-shuffled figure are available at species level only."
 
 
+# After its a-priori test passes, miMic's post-hoc test starts from tree row 1, then 2, then 3 (kingdom, phylum,
+# class; row 0 is the root) until one finds a significant taxon. A taxon's image has one row per rank plus the
+# root, so a table naming only two ranks (a phylum-level table) has no row 3: if rows 1 and 2 find nothing, the
+# authors' code fails with an IndexError (mimic-da 1.0.1, miMic_test.py: ``bact_names_df.iloc[start_i]``).
+SHALLOWEST_SAFE_RANKS = 2  # a table this shallow or shallower has no row 3
+RANK_TOKENS = "; |__|;"  # how mimic-da (and SAMBA) split a taxon name into ranks; tokens under 2 characters are dropped
+
+
+def tree_ranks(names) -> int:
+    """The deepest rank count over the feature names, counted exactly as the authors' tree builder does.
+
+    The image of every sample has this many rows, plus one for the root (``micro2matrix``).
+    """
+    deepest = 1  # a name with no usable token falls back to ["Bacteria"]
+    for name in names:
+        tokens = [t for t in re.split(RANK_TOKENS, str(name).replace(" ", "")) if len(t) >= 2]
+        deepest = max(deepest, len(tokens))
+    return deepest
+
+
+def _failed_going_deeper(exc: BaseException) -> bool:
+    """True if the error came out of mimic-da's ``calculate_all_imgs_tag_corr``.
+
+    The innermost frame is pandas' indexing, so the last frame inside the mimic-da package is the one to ask.
+    """
+    import mimic_da
+
+    package = Path(mimic_da.__file__).resolve().parent
+    last = None
+    tb = exc.__traceback__
+    while tb is not None:
+        if package in Path(tb.tb_frame.f_code.co_filename).resolve().parents:
+            last = tb.tb_frame.f_code.co_name
+        tb = tb.tb_next
+    return last == "calculate_all_imgs_tag_corr"
+
+
+def _too_shallow(ranks: int, level: int) -> UserFacingError:
+    """The clear message for the failure above (the first test passed, but rows 1 and 2 found nothing)."""
+    if level == PHYLUM_LEVEL:
+        return UserFacingError(
+            "miMic could not finish at phylum level: its first test passed, but its tree test found no "
+            "significant kingdom or phylum, and the next step looks one level deeper (class), which a "
+            "phylum-level table does not have.",
+            "Choose class or a finer taxonomy level in the Plan step.")
+    return UserFacingError(
+        "miMic could not finish on this table: its first test passed, but its tree test found no significant "
+        "kingdom or phylum, and the next step looks one level deeper (class), which your table does not have: "
+        f"it names only {ranks} taxonomic {'rank' if ranks == 1 else 'ranks'}.",
+        "Use a table whose taxonomy names bacteria down to class or finer.")
+
+
 class MimicEngine(Engine):
     name = "miMic"
     goal = "differ"
@@ -117,7 +174,10 @@ class MimicEngine(Engine):
                 "or use a continuous label.",
             )
         tag, coding = native_tag(data.labels, data.label_kind)
-        features = data.features.loc[tag.index]
+        features, constant = drop_constant_features(data.features.loc[tag.index])
+        if features.empty:
+            raise UserFacingError("Every taxon has the same value in all the labelled samples, so there is "
+                                  "nothing miMic can test.", "Check that the right table was uploaded.")
         test = EVALS[data.label_kind]
         apply_mimic, apply_nested_anova = load_mimic()
 
@@ -128,10 +188,16 @@ class MimicEngine(Engine):
             (work_dir / leftover).unlink(missing_ok=True)
 
         with contextlib.chdir(work_dir), _quiet():
-            start, samba_output = apply_mimic(
-                str(images), tag, eval=test, sis=SISTER_CORRECTION, correct_first=CORRECT_FIRST,
-                threshold_p=THRESHOLD_P, processed=features, apply_samba=True, save=False,
-            )
+            try:
+                start, samba_output = apply_mimic(
+                    str(images), tag, eval=test, sis=SISTER_CORRECTION, correct_first=CORRECT_FIRST,
+                    threshold_p=THRESHOLD_P, processed=features, apply_samba=True, save=False,
+                )
+            except IndexError as exc:
+                ranks = tree_ranks(features.columns)
+                if ranks <= SHALLOWEST_SAFE_RANKS and _failed_going_deeper(exc):
+                    raise _too_shallow(ranks, data.settings.taxonomy_level) from exc
+                raise  # any other IndexError is not this known limit: let it surface as the bug it is
             levels = apply_nested_anova(samba_output, str(images), tag, mode="plot", eval=test,
                                         threshold_p=THRESHOLD_P)
 
@@ -146,7 +212,7 @@ class MimicEngine(Engine):
             work_dir, images, samba_output, tag, start, test, found, data.label_kind, coding)
         not_drawn = "not drawn (species level only)" if below_species else "not drawn (no significant taxa)"
         return EngineResult(
-            summary=_summary(start, hits, leaf_only, apriori, data.label_kind, coding, test),
+            summary=_summary(start, hits, leaf_only, apriori, data.label_kind, coding, test) + _constant_note(constant),
             rendered=drawn,
             figures=[f for f in (_taxa_figure(hits, data.label_kind, coding), rp_sp) if f],
             tables={"significant_taxa": hits, "leaf_test_only": leaf_only, "apriori_test": apriori},
@@ -157,6 +223,7 @@ class MimicEngine(Engine):
                 "test": {"man": "Mann-Whitney (binary)", "corr": "Spearman (continuous)"}[test],
                 "eval": test, "threshold_p": THRESHOLD_P, "sister_correction": SISTER_CORRECTION,
                 "correct_first": CORRECT_FIRST, "samples": len(tag), "label_coding": coding,
+                "constant_taxa_removed": constant,
                 "post_hoc_start": str(start), "significant_taxa": len(hits), "leaf_test_only": len(leaf_only),
                 "authors_plots": PLOT_CALL if drawn else not_drawn,
                 "rp_sp_check": RP_SP_RECORD if rp_sp else not_drawn,
@@ -348,6 +415,26 @@ def _apriori_table(levels: pd.DataFrame) -> pd.DataFrame:
         "minus_log10_p": [-math.log10(max(v, 1e-300)) for v in p],
         "significant": p.to_numpy() < THRESHOLD_P,
     })
+
+
+def drop_constant_features(features: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
+    """The features that vary across these samples, and the names of those that do not.
+
+    Applied to exactly the samples being tested. A taxon that has the same value in all of them
+    cannot be tested, and with SciPy 1.18 one such taxon could leave the leaf test with no
+    significant taxa. The result is the one for the same data without that column.
+    """
+    constant = [name for name in features.columns if features[name].nunique(dropna=False) <= 1]
+    return features.drop(columns=constant), constant
+
+
+def _constant_note(constant: list[str]) -> list[str]:
+    if not constant:
+        return []
+    n = len(constant)
+    return [f"{n} {'taxon has' if n == 1 else 'taxa have'} the same value in every sample tested, so "
+            f"{'it was' if n == 1 else 'they were'} left out before miMic ran: a taxon that never changes "
+            "cannot be tested (the names are in the analysis record)."]
 
 
 def _summary(start, hits: pd.DataFrame, leaf_only: pd.DataFrame, apriori: pd.DataFrame, kind: str,

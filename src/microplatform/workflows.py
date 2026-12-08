@@ -78,7 +78,7 @@ COARSEST_LEVEL = 2  # phylum
 COMPOSITION_DEFAULT = "phylum"  # the composition figures' rank unless the page asks for another
 COARSE_LEVELS = (2, 3)  # phylum, class: few features, little for the image-based tools
 # Phylum: GIMIC's images (3 rows) are too small for its smoothing, so its distances are undefined there.
-COARSE_HINTS = {2: "few features: less informative for iMic, and GIMIC cannot run at this level",
+COARSE_HINTS = {2: "few features: less informative for iMic; miMic may stop here; GIMIC cannot run at this level",
                 3: "few features: less informative for iMic and GIMIC"}
 COARSE_NOTE = ("At {level} level there are few features, so each sample's image of the taxonomy tree holds "
                "little: the results are less informative than at a finer level.")
