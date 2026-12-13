@@ -18,6 +18,13 @@ All notable changes to `microplatform`. The format follows
 - miMic: taxa that have the same value in every tested sample are now left out before miMic runs, and are
   listed in the run record (`constant_taxa_removed`) and counted in the summary. With SciPy 1.18, one such
   taxon could make the leaf test report no significant taxa. Runs without such a taxon are unchanged.
+- miMic: taxa whose values differ only by rounding error are now left out too. MIPMLP's sub-PCA can return values
+  that differ in the last digits (up to about 5e-14) for a group of taxa that is absent from every tested sample,
+  although the values that went in were identical, and the tests then ranked that noise. A taxon now counts as
+  constant when its spread over the tested samples is at most 1e-11 times its largest absolute value over all
+  samples (`CONSTANT_TOLERANCE`, recorded as `constant_tolerance`). In the cases checked, a taxon absent from every
+  tested sample was reported as significant in 6 of 20 runs; it is now left out, and the result equals the one
+  without that column. Runs on the authors' example are unchanged.
 
 ### Added
 - `report.html` at the top of the results ZIP ("open me first"): one self-contained page (PNGs and the

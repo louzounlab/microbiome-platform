@@ -12,9 +12,9 @@ Runs the authors' ``apply_mimic`` unchanged, fed from the shared ``Dataset``
 - the test follows the label type: binary → "man" (Mann-Whitney), continuous →
   "corr" (Spearman). Categorical labels are refused: in mimic-da 1.0.1 the
   "category" mode crashes ("'numpy.ndarray' object has no attribute 'unique'").
-- taxa that have the same value in every sample miMic receives are left out first
-  (``drop_constant_features``, recorded): a taxon that never changes cannot be tested,
-  and with SciPy 1.18 one of them could leave the leaf test with no significant taxa.
+- taxa that have the same value in every sample miMic receives, to within the computer's rounding
+  error, are left out first (``drop_constant_features``, recorded): a taxon that never changes
+  cannot be tested, and with SciPy 1.18 one of them could leave the leaf test with no significant taxa.
 - it runs inside ``work_dir``, because miMic always writes .pkl files into the
   current folder.
 
@@ -174,7 +174,7 @@ class MimicEngine(Engine):
                 "or use a continuous label.",
             )
         tag, coding = native_tag(data.labels, data.label_kind)
-        features, constant = drop_constant_features(data.features.loc[tag.index])
+        features, constant = drop_constant_features(data.features.loc[tag.index], data.features)
         if features.empty:
             raise UserFacingError("Every taxon has the same value in all the labelled samples, so there is "
                                   "nothing miMic can test.", "Check that the right table was uploaded.")
@@ -223,7 +223,7 @@ class MimicEngine(Engine):
                 "test": {"man": "Mann-Whitney (binary)", "corr": "Spearman (continuous)"}[test],
                 "eval": test, "threshold_p": THRESHOLD_P, "sister_correction": SISTER_CORRECTION,
                 "correct_first": CORRECT_FIRST, "samples": len(tag), "label_coding": coding,
-                "constant_taxa_removed": constant,
+                "constant_taxa_removed": constant, "constant_tolerance": CONSTANT_TOLERANCE,
                 "post_hoc_start": str(start), "significant_taxa": len(hits), "leaf_test_only": len(leaf_only),
                 "authors_plots": PLOT_CALL if drawn else not_drawn,
                 "rp_sp_check": RP_SP_RECORD if rp_sp else not_drawn,
@@ -417,14 +417,33 @@ def _apriori_table(levels: pd.DataFrame) -> pd.DataFrame:
     })
 
 
-def drop_constant_features(features: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
+# A feature counts as constant when its spread over the tested samples is at most this fraction of its
+# largest absolute value over all samples. Measured on the miMic authors' example: the rounding noise that
+# MIPMLP's sub-PCA leaves in a feature that is really constant is at most about 3e-15 of that value, and a
+# feature that really varies differs by at least 1e-2 of it; the smallest realistic real difference
+# (one read out of ten million, after the log) is about 6e-9. 1e-11 sits between the two.
+CONSTANT_TOLERANCE = 1e-11
+
+
+def drop_constant_features(features: pd.DataFrame, reference: pd.DataFrame | None = None
+                           ) -> tuple[pd.DataFrame, list[str]]:
     """The features that vary across these samples, and the names of those that do not.
 
-    Applied to exactly the samples being tested. A taxon that has the same value in all of them
-    cannot be tested, and with SciPy 1.18 one such taxon could leave the leaf test with no
-    significant taxa. The result is the one for the same data without that column.
+    ``features`` holds exactly the samples being tested. A feature is constant if its values there
+    differ by at most ``CONSTANT_TOLERANCE`` times its largest absolute value in ``reference`` (the
+    same table over all samples; the tested samples themselves if not given). Exactly equal values
+    always count. The tolerance is relative, so a table of small relative abundances is not affected,
+    and the scale comes from all samples because a constant value can itself be close to zero.
+
+    Such a taxon cannot be tested, and with SciPy 1.18 one of them could leave the leaf test with no
+    significant taxa. A taxon that is absent from every tested sample can still come out of MIPMLP's
+    sub-PCA with values that differ in the last digits, and the tests would rank that rounding noise.
+    The result is the one for the same data without that column.
     """
-    constant = [name for name in features.columns if features[name].nunique(dropna=False) <= 1]
+    scale = (features if reference is None else reference).abs().max()
+    spread = features.max() - features.min()
+    constant = [name for name in features.columns
+                if features[name].nunique(dropna=False) <= 1 or spread[name] <= CONSTANT_TOLERANCE * scale[name]]
     return features.drop(columns=constant), constant
 
 
@@ -432,9 +451,9 @@ def _constant_note(constant: list[str]) -> list[str]:
     if not constant:
         return []
     n = len(constant)
-    return [f"{n} {'taxon has' if n == 1 else 'taxa have'} the same value in every sample tested, so "
-            f"{'it was' if n == 1 else 'they were'} left out before miMic ran: a taxon that never changes "
-            "cannot be tested (the names are in the analysis record)."]
+    return [f"{n} {'taxon has' if n == 1 else 'taxa have'} the same value in every sample tested "
+            f"(to within rounding error), so {'it was' if n == 1 else 'they were'} left out before miMic ran: "
+            "a taxon that never changes cannot be tested (the names are in the analysis record)."]
 
 
 def _summary(start, hits: pd.DataFrame, leaf_only: pd.DataFrame, apriori: pd.DataFrame, kind: str,
